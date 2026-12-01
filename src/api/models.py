@@ -20,8 +20,9 @@ class EmbeddingModel:
 
 
 # Order = preference when no model is chosen (highest validation AUC first).
+# Triplet defaults to 0.62 (live operational threshold; val EER is 0.3333) to reject ~0.51 webcam impostors.
 MODELS = [
-    EmbeddingModel("triplet", "Triplet (metric learning)", "group", "best_metric.pth", "group", 0.3333, 0.9652),
+    EmbeddingModel("triplet", "Triplet (metric learning)", "group", "best_metric.pth", "group", 0.62, 0.9652),
     EmbeddingModel("softmax", "Softmax (classification)", "Member A", "best_softmax.pt", "arcface", 0.2007, 0.8994),
     EmbeddingModel("arcface", "ArcFace (classification)", "Member A", "best_arcface.pt", "arcface", 0.2391, 0.8729),
     EmbeddingModel("classification", "Classification (group)", "group", "best.pt", "group", None, None),

@@ -102,5 +102,7 @@ class Config:
     ARCFACE_MARGIN = 0.35
 
     # Cosine thresholds at the EER point on verification_pairs_val.txt
+    # Live operational Triplet threshold tightened from 0.3332 EER to 0.62 to reject ~0.51 webcam impostors
+    VERIFICATION_THRESHOLD = 0.62     # val EER 0.3332 (AUC 0.9652)
     SOFTMAX_THRESHOLD = 0.2007        # val AUC 0.8994
     ARCFACE_THRESHOLD = 0.2391        # val AUC 0.8729

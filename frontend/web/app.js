@@ -108,9 +108,11 @@ async function liveLoop() {
   }
 }
 
+const isTooFar = (f) => f.rejection_reason === "FACE_TOO_FAR";
 const isSpoof = (f) => f.liveness && !f.liveness.passed;
-const faceColor = (f) => (isSpoof(f) ? "#f59e0b" : f.access_granted ? "#22c55e" : "#ef4444");
+const faceColor = (f) => (isTooFar(f) || isSpoof(f) ? "#f59e0b" : f.access_granted ? "#22c55e" : "#ef4444");
 function faceLabel(f) {
+  if (isTooFar(f)) return "MOVE CLOSER";
   if (isSpoof(f)) return "SPOOF?";
   const id = f.identity || {};
   const sim = id.similarity == null ? "" : ` ${id.similarity.toFixed(2)}`;
@@ -141,11 +143,12 @@ function listResults(r) {
   ul.innerHTML = r.faces.map((f) => {
     const id = f.identity || {};
     const tags = [];
+    if (isTooFar(f)) tags.push("Face too far — move closer");
     if (f.liveness) tags.push(`liveness ${f.liveness.score.toFixed(2)}${f.liveness.smoothed ? ` (avg ${f.liveness.frames}f)` : ""}`);
     if (f.emotion) tags.push(`${f.emotion.dominant} ${(f.emotion.confidence * 100).toFixed(0)}%`);
     if (id.closest && !id.matched) tags.push(`closest: ${id.closest}`);
     if (f.checked_in) tags.push("✔ checked in");
-    const cls = isSpoof(f) ? "warn" : f.access_granted ? "ok" : "bad";
+    const cls = isTooFar(f) || isSpoof(f) ? "warn" : f.access_granted ? "ok" : "bad";
     return `<li class="${cls}"><b>${esc(faceLabel(f))}</b><br>${tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</li>`;
   }).join("");
 }

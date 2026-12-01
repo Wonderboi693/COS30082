@@ -18,12 +18,18 @@ from src.emotion.model import EmotionNet
 
 def run():
     parser = argparse.ArgumentParser(
-        description="Knowledge Distillation: ResNet34 (teacher) -> ResNet18 (student)"
+        description="Knowledge Distillation: EmotionNet (teacher) -> ResNet18 (student)"
     )
     parser.add_argument(
         "--teacher-checkpoint",
-        default="checkpoints/best_emotion_resnet34.pt",
-        help="Path to trained ResNet34 checkpoint",
+        default=Config.EMOTION_CHECKPOINT,
+        help="Path to trained teacher checkpoint (default: Config.EMOTION_CHECKPOINT)",
+    )
+    parser.add_argument(
+        "--teacher-backbone",
+        default=None,
+        choices=["convnext_tiny", "resnet18", "resnet34"],
+        help="Teacher backbone (auto-detected from checkpoint if omitted)",
     )
     parser.add_argument(
         "--student-backbone",
@@ -51,7 +57,7 @@ def run():
         default=0.7,
         help="Weight for distillation loss",
     )
-    parser.add_argument("--tag", default="distill_r34_to_r18")
+    parser.add_argument("--tag", default=None, help="Run tag for logging")
     parser.add_argument(
         "--save-path",
         default="checkpoints/best_emotion_distill_student.pt",
@@ -60,8 +66,12 @@ def run():
     args = parser.parse_args()
 
     device = Config.DEVICE
+    ckpt = torch.load(args.teacher_checkpoint, map_location=device, weights_only=False)
+    teacher_backbone = args.teacher_backbone or ckpt.get("backbone", "resnet34")
+    tag = args.tag or f"distill_{teacher_backbone}_to_{args.student_backbone}"
+
     print(f"[*] Device: {device}")
-    print(f"[*] Teacher checkpoint: {args.teacher_checkpoint}")
+    print(f"[*] Teacher checkpoint: {args.teacher_checkpoint} ({teacher_backbone})")
     print(f"[*] Student backbone: {args.student_backbone}")
     print(f"[*] Temperature: {args.temperature} | Alpha: {args.alpha}")
 
@@ -73,10 +83,9 @@ def run():
         num_classes=Config.NUM_EMOTIONS,
         pretrained_backbone=False,
         freeze_backbone=False,
-        backbone="resnet34",
+        backbone=teacher_backbone,
     ).to(device)
 
-    ckpt = torch.load(args.teacher_checkpoint, map_location=device, weights_only=False)
     teacher.load_state_dict(ckpt["model_state"])
     teacher.eval()
     for p in teacher.parameters():
@@ -191,7 +200,7 @@ def run():
             torch.save(
                 {
                     "epoch": epoch,
-                    "tag": args.tag,
+                    "tag": tag,
                     "backbone": args.student_backbone,
                     "model_state": student.state_dict(),
                     "val_macro_f1": best_f1,
@@ -208,10 +217,11 @@ def run():
 
     results_dir = Path(Config.PROJECT_ROOT) / "results"
     results_dir.mkdir(parents=True, exist_ok=True)
-    log_path = results_dir / f"emotion_{args.tag}.json"
+    log_path = results_dir / f"emotion_{tag}.json"
     log = {
-        "tag": args.tag,
+        "tag": tag,
         "teacher_checkpoint": args.teacher_checkpoint,
+        "teacher_backbone": teacher_backbone,
         "student_backbone": args.student_backbone,
         "temperature": args.temperature,
         "alpha": args.alpha,

@@ -61,8 +61,9 @@ def expand_box(box, shape, margin=0.2):
 
 
 class FaceEngine:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, min_face_size: int = 110):
         self.settings = settings
+        self.min_face_size = min_face_size
         self.detector = HaarFaceDetector()
         self.gallery = Gallery(settings.gallery_dir)
         self.attendance = AttendanceLog(settings.attendance_dir, settings.attendance_cooldown_s)
@@ -73,7 +74,7 @@ class FaceEngine:
         self.liveness = self._optional("liveness", settings.antispoof_checkpoint)
         self.emotion = self._optional("emotion", settings.emotion_checkpoint)
         self.liveness_enabled = self.liveness is not None
-        self.emotion_enabled = self.emotion is not None
+        self.emotion_enabled = self.emotion is not None and settings.enable_emotion
 
         avail = registry.available(settings.checkpoint_dir)
         if not avail:
@@ -171,6 +172,9 @@ class FaceEngine:
         item = {"box": list(box), "precropped": precropped, "liveness": None, "emotion": None,
                 "identity": None, "access_granted": False, "rejection_reason": None, "checked_in": False,
                 "template_adapted": False}
+        if not precropped and min(box[2], box[3]) < self.min_face_size:
+            item["rejection_reason"] = "FACE_TOO_FAR"
+            return item
         if self.liveness_enabled:
             liveness_input = full_frame if full_frame is not None else crop
             live, score = self.liveness.check_liveness(liveness_input)

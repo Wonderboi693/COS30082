@@ -1,0 +1,53 @@
+\documentclass[11pt,twocolumn]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.75in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\title{\textbf{Adaptive Multi-Modal Security Fusion \& Online Biometric Template Maintenance}}
+\author{
+    Nguyen Lam Minh Huy \\
+    \textit{Individual Innovation Report -- COS30082 (Computer Vision)} \\
+    \textit{Swinburne University of Technology}
+}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Stateless single-frame biometric pipelines suffer from transient liveness false rejections, high-frequency emotion label flickering, and gradual biometric template drift in live video streams. We present \texttt{AdaptiveSecurityFusion} (\texttt{src/innovations/adaptive\_fusion.py}), a stateful temporal fusion and online template maintenance module integrated across both the OpenCV Desktop HUD (\texttt{frontend/app.py}) and the FastAPI Web Dashboard (\texttt{src/api/engine.py}). The module combines (1) sliding-window moving-average liveness stabilization ($W = 5$) with dual-gate spoof protection, (2) Exponential Moving Average (EMA) emotion probability filtering ($\alpha = 0.6$), and (3) confidence-gated L2-normalized centroid adaptation ($\beta = 0.05$, gated by $s_{\text{live}} \ge 0.70$ and $\text{sim} \ge 0.75$). Controlled validation demonstrates a cosine similarity gain from $0.7819$ to $0.8011$ on drifted probes while preserving exact unit norm ($1.000000$), rejecting below-threshold updates, and adding only $8.78\,\mu\text{s}$ per frame of CPU overhead.
+\end{abstract}
+
+\input{innovation_sections/01_motivation}
+\input{innovation_sections/02_methodology}
+\input{innovation_sections/03_integration_evaluation}
+\input{innovation_sections/04_discussion_conclusion}
+
+% =========================================================================
+\begin{thebibliography}{9}
+\bibitem{schroff2015facenet}
+F.~Schroff, D.~Kalenichenko, and J.~Philbin, ``FaceNet: A unified embedding for face recognition and clustering,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2015, pp.~815--823.
+
+\bibitem{rattani2015adaptive}
+A.~Rattani, B.~Freni, G.~L. Marcialis, and F.~Roli, ``Template update methods in adaptive biometric systems: A critical review,'' in \textit{Proc. Int. Conf. Biometrics (ICB)}, 2009, pp.~847--856.
+
+\bibitem{wen2015msu}
+D.~Wen, H.~Han, and A.~K. Jain, ``Face spoof detection with image distortion analysis,'' \textit{IEEE Trans. Inf. Forensics Security}, vol.~10, no.~4, pp.~746--761, 2015.
+\end{thebibliography}
+
+\end{document}

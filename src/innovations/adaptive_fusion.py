@@ -17,8 +17,8 @@ class AdaptiveSecurityFusion:
         window_size: int = 5,
         ema_alpha: float = 0.6,
         adaptation_lr: float = 0.05,
-        min_liveness_for_update: float = 0.22,
-        min_sim_for_update: float = 0.55
+        min_liveness_for_update: float = 0.70,
+        min_sim_for_update: float = 0.75
     ):
         self.window_size = window_size
         self.ema_alpha = ema_alpha
@@ -41,7 +41,7 @@ class AdaptiveSecurityFusion:
         return {
             "raw_score": round(raw_score, 4),
             "smoothed_score": round(smoothed_score, 4),
-            "passed": smoothed_score >= threshold,
+            "passed": bool(smoothed_score >= threshold and raw_score >= threshold * 0.90),
             "frames_buffered": len(self._liveness_history)
         }
 
@@ -62,6 +62,10 @@ class AdaptiveSecurityFusion:
             "smoothed_distribution": {k: round(v, 4) for k, v in self._emotion_ema.items()}
         }
 
+    def should_update_template(self, liveness_score: float, similarity: float) -> bool:
+        """Returns True iff both liveness and similarity clear the anti-poisoning update gates."""
+        return liveness_score >= self.min_liveness_for_update and similarity >= self.min_sim_for_update
+
     def compute_adapted_template(
         self,
         stored_embedding: np.ndarray,
@@ -73,7 +77,7 @@ class AdaptiveSecurityFusion:
         Updates the enrolled L2-normalized centroid when high-confidence conditions are met.
         Returns the updated unit-norm vector, or None if update gates are not satisfied.
         """
-        if liveness_score < self.min_liveness_for_update or similarity < self.min_sim_for_update:
+        if not self.should_update_template(liveness_score, similarity):
             return None
 
         updated = (1.0 - self.adaptation_lr) * stored_embedding + self.adaptation_lr * probe_embedding

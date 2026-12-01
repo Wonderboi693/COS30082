@@ -1,0 +1,55 @@
+% =========================================================================
+\section{Architecture \& Mathematical Formulation}
+% =========================================================================
+Figure~\ref{fig:fusion_arch} summarizes the three-stage stateful processing executed by \texttt{AdaptiveSecurityFusion} after per-frame model inference.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    node distance=0.45cm and 0.4cm,
+    blk/.style={draw, rounded corners=3pt, minimum height=0.7cm, minimum width=2.4cm, align=center, font=\scriptsize, fill=blue!5},
+    gate/.style={draw, rounded corners=3pt, minimum height=0.7cm, minimum width=2.4cm, align=center, font=\scriptsize, fill=orange!10},
+    arr/.style={-{Stealth[scale=0.85]}, thick}
+]
+\node[blk] (live) {1.\ Liveness Buffer\\Sliding Window $W=5$};
+\node[gate, below=of live] (dual) {Dual Gate:\\Raw \& Smoothed $\ge \tau_{\text{live}}$};
+\node[blk, below=of dual] (emo) {2.\ Emotion EMA\\$\alpha = 0.6$};
+\node[gate, below=of emo] (adapt) {3.\ Template Adaptation\\$s_{\text{live}} \ge 0.70 \land \text{sim} \ge 0.75$};
+\draw[arr] (live) -- (dual);
+\draw[arr] (dual) -- node[right, font=\scriptsize]{Pass} (emo);
+\draw[arr] (emo) -- (adapt);
+\end{tikzpicture}
+\caption{Stateful temporal fusion and confidence-gated adaptation flow in \texttt{AdaptiveSecurityFusion}.}
+\label{fig:fusion_arch}
+\end{figure}
+
+\subsection{Temporal Liveness Stabilization}
+Raw liveness scores $r_t \in [0, 1]$ from \texttt{LivenessDetector} are appended to a bounded FIFO buffer (\texttt{collections.deque(maxlen=W)}) of size $W = 5$. The smoothed liveness confidence at frame $t$ is:
+\begin{equation}
+\bar{s}_t = \frac{1}{k_t} \sum_{i = \max(1, t - W + 1)}^{t} r_i, \qquad k_t = \min(t, W).
+\end{equation}
+In the live HUD (\texttt{frontend/app.py}), access requires passing a \textit{dual gate}: both the instantaneous pipeline gate ($r_t \ge \tau_{\text{live}}$) and the smoothed temporal gate ($\bar{s}_t \ge \tau_{\text{live}}$) must succeed, preventing a single-frame spoof presentation from piggybacking on prior bona fide frames while smoothing out minor bona fide fluctuations.
+
+\subsection{Exponential Moving Average (EMA) Emotion Smoothing}
+Given the 7-class softmax probability vector $\hat{\mathbf{p}}_t \in \Delta^6$ from \texttt{EmotionDetector}, \texttt{stabilize\_emotion} maintains a recursive EMA state $\mathbf{p}_t$ initialized to $\mathbf{p}_1 = \hat{\mathbf{p}}_1$ and updated via:
+\begin{equation}
+\mathbf{p}_t = \alpha\,\hat{\mathbf{p}}_t + (1 - \alpha)\,\mathbf{p}_{t-1}, \qquad \alpha = 0.6.
+\end{equation}
+The dominant emotion is selected as $c^*_t = \arg\max_c p_{t,c}$. Setting $\alpha = 0.6$ weights recent frames heavily enough to respond to genuine expression changes within 2--3 frames while attenuating single-frame misclassifications.
+
+\subsection{Confidence-Gated Online Template Adaptation}
+When a live subject is verified against an enrolled L2-normalized template $\mathbf{e}_{\text{old}}$ with probe embedding $\mathbf{e}_{\text{probe}}$, \texttt{should\_update\_template()} and \texttt{compute\_adapted\_template()} enforce strict dual high-security gates:
+\begin{equation}
+\begin{aligned}
+\bar{s}_t &\ge \tau_{\text{live\_update}} = 0.70, \\
+\text{sim}(\mathbf{e}_{\text{old}}, \mathbf{e}_{\text{probe}}) &\ge \tau_{\text{sim\_update}} = 0.75.
+\end{aligned}
+\end{equation}
+These elevated gates are essential because same-environment screen replays—where the replay display shares the surrounding room illumination and wall texture inside the $2.2\times$ context crop—can artificially elevate passive 2D RGB liveness scores (e.g., $\sim 0.54$). Requiring $\bar{s}_t \ge 0.70$ and $\text{sim} \ge 0.75$ ensures such replays can never trigger EMA gallery updates and poison enrolled templates. Only when both conditions hold is the gallery centroid updated via L2-normalized EMA with adaptation learning rate $\beta = 0.05$:
+\begin{equation}
+\begin{aligned}
+\tilde{\mathbf{e}} &= (1 - \beta)\,\mathbf{e}_{\text{old}} + \beta\,\mathbf{e}_{\text{probe}}, \\
+\mathbf{e}_{\text{new}} &= \frac{\tilde{\mathbf{e}}}{\max(\|\tilde{\mathbf{e}}\|_2,\, 10^{-8})}.
+\end{aligned}
+\end{equation}
+If either gate fails or $\|\tilde{\mathbf{e}}\|_2 < 10^{-8}$, the function returns \texttt{None} and the stored gallery template remains untouched.

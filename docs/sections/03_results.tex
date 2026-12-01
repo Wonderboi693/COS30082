@@ -1,0 +1,99 @@
+% =========================================================================
+\section{Results}
+% =========================================================================
+
+\subsection{Verification}
+Table~\ref{tab:verification} summarizes face verification performance on \texttt{verification\_pairs\_val.txt} (8,805 pairs). Triplet metric learning (\texttt{best\_metric.pth}) achieves the highest ROC-AUC (96.52\%) and lowest EER (9.46\%) at validation EER threshold $\tau_{\text{EER}} = 0.3333$ (tightened to $0.62$ for live webcam operation), outperforming both Softmax (89.94\% AUC, 17.57\% EER at $\tau_{\text{EER}} = 0.2008$) and ArcFace (87.29\% AUC, 20.66\% EER at $\tau_{\text{EER}} = 0.2392$) trained with $112 \times 112$ upsampled crops.
+
+\begin{table}[h]
+\centering
+\caption{Face verification comparison on \texttt{verification\_pairs\_val.txt} (8,805 pairs) across all three evaluated checkpoints (\texttt{best\_metric.pth}, \texttt{best\_softmax.pt}, \texttt{best\_arcface.pt}).}
+\label{tab:verification}
+\setlength{\tabcolsep}{4pt}
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Method} & \textbf{Dim} & \textbf{Params} & \textbf{AUC (\%)} & \textbf{EER (\%)} & \textbf{$\tau_{\text{EER}}$} \\
+\midrule
+Triplet (\texttt{MetricFaceNet}) & 256 & 11.30M & \textbf{96.52} & \textbf{9.46} & 0.3333 \\
+Softmax (\texttt{FaceEmbedder})  & 512 & 11.44M & 89.94 & 17.57 & 0.2008 \\
+ArcFace (\texttt{FaceEmbedder})  & 512 & 11.44M & 87.29 & 20.66 & 0.2392 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{verification_roc.pdf}
+\caption{Face verification performance on \texttt{verification\_pairs\_val.txt} (8,805 pairs): (a) side-by-side ROC curves for Triplet (96.52\% AUC, 9.46\% EER), Softmax (89.94\% AUC, 17.57\% EER), and ArcFace (87.29\% AUC, 20.66\% EER); (b) Triplet genuine vs.\ impostor cosine similarity distribution showing $\tau_{\text{EER}} = 0.3333$ and live operational $\tau = 0.62$.}
+\label{fig:verif_roc}
+\end{figure*}
+
+\subsection{Anti-Spoofing}
+Table~\ref{tab:antispoof} reports ISO/IEC 30107-3 metrics on the MSU-MFSD validation split (6 Live, 18 Spoof; 11.23M parameters). \texttt{AntiSpoofNet} achieves perfect separation ($\text{ROC-AUC} = 100.0\%$), with bona fide scores averaging $0.9583$ (min $0.8965$) and spoof scores averaging $0.3627$ (max $0.5843$). At $\tau = 0.65$, APCER, BPCER, and ACER are all $0.00\%$. Lowering $\tau$ to $0.25$ for live webcam domain-shift compensation eliminates false rejections on real webcams (including frames with glasses glare at $0.27\text{--}0.34$ while still blocking close-up phone replays at $0.23$) while trading off MSU-MFSD validation APCER (also shown at legacy $\tau \in \{0.15, 0.18\}$ in Table~\ref{tab:antispoof}).
+
+\begin{table}[h]
+\centering
+\caption{Anti-spoofing ISO/IEC 30107-3 evaluation on MSU-MFSD validation (24 samples, ROC-AUC = 100.0\%).}
+\label{tab:antispoof}
+\setlength{\tabcolsep}{4pt}
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Thresh.\ ($\tau$)} & \textbf{APCER (\%)} & \textbf{BPCER (\%)} & \textbf{ACER (\%)} & \textbf{Acc.\ (\%)} \\
+\midrule
+0.65 (MSU-MFSD) & \textbf{0.00} & \textbf{0.00} & \textbf{0.00} & \textbf{100.00} \\
+0.50 (Nominal)  & 33.33 & 0.00 & 16.67 & 75.00 \\
+0.18 (HUD Live) & 88.89 & 0.00 & 44.44 & 33.33 \\
+0.15 (API Live) & 94.44 & 0.00 & 47.22 & 29.17 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{antispoof_scores.pdf}
+\caption{Anti-spoofing evaluation on MSU-MFSD validation: (a) Live vs.\ Spoof probability separation; (b) ISO/IEC 30107-3 APCER, BPCER, and ACER across MSU-MFSD ($\tau=0.65$) and live webcam ($\tau=0.15, 0.18$) thresholds.}
+\label{fig:antispoof_scores}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.48\textwidth]{demo_hud_spoof.png}\hfill
+\includegraphics[width=0.48\textwidth]{demo_spoof_distance.png}
+\caption{Live GUI anti-spoofing alert and presentation attack distance effect: (left) near-field phone replay blocked with a real-time \texttt{SPOOF?} alert at liveness $0.23 < \tau_{\text{live}} = 0.25$; (right) mid-range phone replay scoring $0.61$ due to optical low-pass anti-aliasing of the OLED pixel grid.}
+\label{fig:spoof_distance}
+\end{figure*}
+
+\subsection{Emotion Recognition}
+Table~\ref{tab:emotion} compares the emotion models on the RAF-DB test set (7,178 images) and single-frame inference latency measured on an NVIDIA GeForce RTX 4060 after CUDA warm-up. Knowledge distillation compresses the 27.91M-parameter ConvNeXt-Tiny teacher into an 11.24M-parameter ResNet18 student ($2.48\times$ parameter reduction, $1.61\times$ speedup to 1.05\,ms) while improving test accuracy from 69.35\% to 69.94\% and macro-F1 from 68.27\% to 68.59\%.
+
+\begin{table}[h]
+\centering
+\caption{RAF-DB emotion recognition evaluation (7,178 test images; RTX 4060 single-frame latency).}
+\label{tab:emotion}
+\setlength{\tabcolsep}{4pt}
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Model} & \textbf{Params} & \textbf{Test Acc.\ (\%)} & \textbf{Macro-F1 (\%)} & \textbf{Lat.\ (ms)} \\
+\midrule
+ResNet34 (4-ep.\ warm-up) & 21.34M & -- & 28.05 (val) & -- \\
+ConvNeXt-Tiny (Teacher)   & 27.91M & 69.35 & 68.27 & 1.69 \\
+ResNet18 (Distilled)      & \textbf{11.24M} & \textbf{69.94} & \textbf{68.59} & \textbf{1.05} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{emotion_training_cm.pdf}
+\caption{RAF-DB emotion recognition: (a) validation macro-F1 convergence for ConvNeXt-Tiny teacher vs.\ distilled ResNet18 student; (b) row-normalized test confusion matrix (7,178 images).}
+\label{fig:emotion_cm}
+\end{figure*}

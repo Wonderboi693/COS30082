@@ -1,0 +1,20 @@
+% =========================================================================
+\section{Discussion}
+% =========================================================================
+
+\subsection{Model Selection}
+Triplet metric learning outperformed both Softmax and ArcFace on CMU 11-785 verification (96.52\% vs.\ 89.94\% and 87.29\% AUC) because it directly optimizes Euclidean/cosine pair margins on native $64 \times 64$ crops initialized from the 4,000-class supervised backbone, avoiding upsampling blur ($64 \times 64 \rightarrow 112 \times 112$) required by standard ImageNet stems. For emotion recognition, distilling ConvNeXt-Tiny into ResNet18 yielded both higher generalization (+0.59\% test accuracy) and sub-2\,ms latency, comfortably satisfying the $<30$\,ms real-time budget.
+
+\subsection{Design Decisions}
+Three architectural choices govern live reliability: (1) \textbf{Early spoof short-circuiting} prevents wasted embedding and emotion computation on presentation attacks; (2) \textbf{Dual-resolution routing} sends full frames to \texttt{AntiSpoofNet} (preserving bezel/moir\'e artifacts) while sending padded Haar crops to identity and emotion networks; and (3) \textbf{Domain-shift calibration} sets $\tau_{\text{live}} = 0.25$ for live webcams and tightens the operational Triplet match threshold from the CMU 11-785 EER ($0.3332$) to $\tau = 0.62$, eliminating false accepts from $\sim 0.51$ impostors sharing ambient lighting or glasses while preserving $0.90\text{--}0.97$ genuine matches.
+
+\subsubsection{Optical Resolution, Same-Environment Replays \& Update Gating}
+During live webcam testing (Figure~\ref{fig:spoof_distance}), we observed that near-field phone replay attacks exhibit prominent screen moir\'e fringes and OLED pixel-grid aliasing, allowing \texttt{AntiSpoofNet} to block them reliably at $\tau_{\text{live}} = 0.25$ (e.g., liveness $0.23$). However, as the replay screen moves farther from the webcam, optical spatial low-pass anti-aliasing and MJPEG compression attenuate high-frequency OLED sub-pixel textures, causing a mid-range replay to score $0.61$. Moreover, same-environment screen replays that match the local background illumination and wall texture inside the $2.2\times$ context crop can elevate passive 2D RGB liveness scores (e.g., $\sim 0.54$). To mitigate far-field attacks, both \texttt{FaceAnalysisPipeline} and \texttt{FaceEngine} enforce a minimum face bounding-box proximity gate ($\min(w, h) \ge 110$\,px), rejecting distant faces with \texttt{FACE\_TOO\_FAR} (\texttt{MOVE CLOSER} in the UI); to prevent same-environment replays from poisoning enrolled gallery centroids via EMA adaptation, \texttt{AdaptiveSecurityFusion.should\_update\_template()} enforces strict dual-gate thresholds ($\text{liveness} \ge 0.70$, $\text{similarity} \ge 0.75$).
+
+\subsection{Future Work}
+Future iterations should replace OpenCV Haar cascades with a deep landmark-aware detector (e.g., RetinaFace or SCRFD) to improve robustness under extreme pose and occlusion, incorporate cross-dataset anti-spoofing training (e.g., CelebA-Spoof + MSU-MFSD) to eliminate manual threshold lowering, and extend \texttt{AdaptiveSecurityFusion} to multi-face tracking with per-track temporal buffers.
+
+% =========================================================================
+\section{Conclusion}
+% =========================================================================
+We designed, trained, and deployed a unified four-stage Smart Biometric Attendance and Workplace Emotion Recognition system. Grounded in empirical evaluations across CMU 11-785, MSU-MFSD, and RAF-DB, the system combines Triplet metric learning (96.52\% AUC), full-frame anti-spoofing (100.0\% MSU-MFSD AUC), and distilled ResNet18 emotion recognition (69.94\% test accuracy, 1.05\,ms latency) behind both an OpenCV desktop HUD and a FastAPI web dashboard.

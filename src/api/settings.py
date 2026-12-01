@@ -25,9 +25,10 @@ class Settings:
     # Optional group modules (used when their checkpoints exist)
     antispoof_checkpoint: Path = field(default_factory=lambda: _path(
         "FACE_ANTISPOOF_CHECKPOINT", Config.ANTISPOOF_CHECKPOINT))
-    liveness_threshold: float = field(default_factory=lambda: float(os.environ.get("FACE_LIVENESS_THRESHOLD", "0.15")))
+    liveness_threshold: float = field(default_factory=lambda: float(os.environ.get("FACE_LIVENESS_THRESHOLD", "0.25")))
     emotion_checkpoint: Path = field(default_factory=lambda: _path(
         "FACE_EMOTION_CHECKPOINT", Config.EMOTION_CHECKPOINT))
+    enable_emotion: bool = field(default_factory=lambda: os.environ.get("FACE_ENABLE_EMOTION", "1") != "0")
 
     # Same locations the group's .gitignore already reserves
     gallery_dir: Path = field(default_factory=lambda: _path("FACE_GALLERY_DIR", PROJECT_ROOT / "data" / "gallery"))

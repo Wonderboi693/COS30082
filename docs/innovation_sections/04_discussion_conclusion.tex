@@ -1,0 +1,8 @@
+% =========================================================================
+\section{Limitations, Security Considerations \& Future Work}
+% =========================================================================
+\begin{itemize}
+    \item \textbf{Gallery Poisoning Safeguards:} Even with $\tau_{\text{live\_update}} = 0.70$ and $\tau_{\text{sim\_update}} = 0.75$, repeated borderline matches could slowly shift a centroid. Retaining an immutable \textit{anchor enrollment vector} alongside the adaptive centroid would allow bounded drift clamping ($\|\mathbf{e}_{\text{new}} - \mathbf{e}_{\text{anchor}}\|_2 \le \delta_{\max}$).
+    \item \textbf{Session Boundary Detection:} Currently, \texttt{reset\_session()} triggers only when face count $\neq 1$ or on manual reset. In rapid handoffs where Person B steps directly into Person A's bounding box without an empty frame, a sudden drop in embedding cosine similarity ($\text{sim}(\mathbf{e}_{t}, \mathbf{e}_{t-1}) < 0.30$) should also trigger \texttt{reset\_session()}.
+    \item \textbf{Adaptive Learning Rate Schedules:} Replacing fixed $\beta = 0.05$ with a confidence-scaled rate $\beta_t = \beta_{\max} \cdot \bar{s}_t \cdot \text{sim}_t$ would further suppress noisy updates during marginal lighting.
+\end{itemize}

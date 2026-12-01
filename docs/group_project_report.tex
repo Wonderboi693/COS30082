@@ -1,0 +1,65 @@
+\documentclass[11pt,twocolumn]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.75in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\title{\textbf{Smart Biometric Attendance \& Workplace Emotion Recognition System}}
+\author{
+    Nguyen Lam Minh Huy \quad Bui Hoang Nguyen Khang \quad Nguyen Huyen Trang \quad Cung Duy Cuong \\
+    \textit{Department of Computer Science and Software Engineering} \\
+    \textit{Swinburne University of Technology (COS30082 -- Computer Vision)}
+}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present an end-to-end, real-time Smart Biometric Attendance and Workplace Emotion Recognition system developed for COS30082. The system unifies four sequential computer vision stages into a single low-latency pipeline: (1) Haar-cascade facial localization and padded cropping, (2) binary presentation attack detection (anti-spoofing) trained on MSU-MFSD full-scene context, (3) deep facial representation and 1:1 / 1:N identity verification comparing Triplet metric learning (256-d), Softmax classification (512-d), and ArcFace angular margin embeddings (512-d), and (4) seven-class facial expression recognition on RAF-DB compressed via temperature-scaled knowledge distillation from ConvNeXt-Tiny to ResNet18. Experimental validation demonstrates a 96.52\% ROC-AUC (9.46\% EER) for Triplet verification, 100.0\% MSU-MFSD validation accuracy (1.0000 ROC-AUC at $\tau = 0.65$), and 69.94\% test accuracy (68.59\% macro-F1) at 1.05\,ms GPU inference latency for the distilled emotion student. The pipeline is deployed across both a live OpenCV desktop HUD and a FastAPI web dashboard with temporal stabilization and online template maintenance.
+\end{abstract}
+
+\input{sections/01_introduction}
+\input{sections/02_methodology}
+\input{sections/03_results}
+\input{sections/04_discussion_conclusion}
+
+% =========================================================================
+\begin{thebibliography}{9}
+\bibitem{he2016resnet}
+K.~He, X.~Zhang, S.~Ren, and J.~Sun, ``Deep residual learning for image recognition,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2016, pp.~770--778.
+
+\bibitem{schroff2015facenet}
+F.~Schroff, D.~Kalenichenko, and J.~Philbin, ``FaceNet: A unified embedding for face recognition and clustering,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2015, pp.~815--823.
+
+\bibitem{deng2019arcface}
+J.~Deng, J.~Guo, N.~Xue, and S.~Zafeiriou, ``ArcFace: Additive angular margin loss for deep face recognition,'' in \textit{Proc. IEEE/CVF Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2019, pp.~4690--4699.
+
+\bibitem{hinton2015distilling}
+G.~Hinton, O.~Vinyals, and J.~Dean, ``Distilling the knowledge in a neural network,'' \textit{arXiv preprint arXiv:1503.02531}, 2015.
+
+\bibitem{wen2015msu}
+D.~Wen, H.~Han, and A.~K. Jain, ``Face spoof detection with image distortion analysis,'' \textit{IEEE Trans. Inf. Forensics Security}, vol.~10, no.~4, pp.~746--761, 2015.
+
+\bibitem{li2017rafdb}
+S.~Li, W.~Deng, and J.~Du, ``Reliable crowdsourcing and deep locality-preserving learning for expression recognition in the wild,'' in \textit{Proc. IEEE Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2017, pp.~2852--2861.
+
+\bibitem{liu2022convnext}
+Z.~Liu, H.~Mao, C.-Y. Wu, C.~Feichtenhofer, T.~Darrell, and S.~Xie, ``A ConvNet for the 2020s,'' in \textit{Proc. IEEE/CVF Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2022, pp.~11976--11986.
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,70 @@
+% =========================================================================
+\section{Introduction}
+% =========================================================================
+
+\subsection{Problem Statement}
+Automated biometric attendance systems deployed in workplace environments must simultaneously solve identity verification, presentation attack resistance, and affective state monitoring under strict real-time latency constraints. A stateless single-model classifier is insufficient: unprotected face recognition models are vulnerable to printed photographs and screen replay attacks, while uncalibrated emotion classifiers add unacceptable frame-time overhead. To address these requirements, we formulate a four-stage sequential computer vision pipeline:
+\begin{enumerate}
+    \item \textbf{Face Detection and Alignment:} Localize the primary facial region from raw RGB/BGR camera frames or uploaded images and extract a padded bounding crop standardized into a $64 \times 64$ RGB tensor (or $112 \times 112$ for ImageNet-initialized classification embedders).
+    \item \textbf{Presentation Attack Detection (Anti-Spoofing):} Evaluate full-scene vs.\ face-crop context prior to granting access, intercepting printed photos, screen replays, and physical spoofs before identity matching is executed.
+    \item \textbf{Face Representation \& Verification (1:1 and 1:N):} Project cropped faces onto a discriminative L2-normalized embedding hypersphere using Triplet metric learning, Softmax classification, and ArcFace additive angular margin networks, enabling cosine-similarity verification (1:1) and vectorized gallery lookup (1:N).
+    \item \textbf{Facial Expression Recognition:} Classify verified live subjects into seven emotion categories (\textit{Angry, Disgust, Fear, Happy, Neutral, Sad, Surprise}) trained on RAF-DB within a $<30$\,ms real-time inference budget.
+\end{enumerate}
+
+\subsection{System Architecture Diagram}
+Figure~\ref{fig:arch} illustrates the end-to-end data flow implemented across \texttt{src/pipeline.py}, \texttt{src/api/engine.py}, and \texttt{frontend/app.py}. Incoming frames are first scanned by the Haar-cascade detector. Crucially, the full camera frame is routed to the MSU-MFSD Liveness Gatekeeper to preserve screen-bezel and moir\'e cues; if a spoof is detected, the pipeline short-circuits immediately. Bona fide faces proceed to embedding extraction, 1:N gallery matching, emotion inference, temporal fusion (\texttt{AdaptiveSecurityFusion}), and dual frontend rendering. Table~\ref{tab:contributions} summarizes team module ownership.
+
+\begin{table}[t]
+\centering
+\caption{Team Member Contributions and Module Ownership.}
+\label{tab:contributions}
+\setlength{\tabcolsep}{4pt}
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lp{5.1cm}@{}}
+\toprule
+\textbf{Team Member} & \textbf{Module Ownership} \\
+\midrule
+Nguyen Lam Minh Huy & Anti-Spoofing Gatekeeper, Unified Pipeline Integration, OpenCV HUD \& \texttt{AdaptiveSecurityFusion} \\
+Bui Hoang Nguyen Khang & Softmax/ArcFace Embedders, FastAPI Backend \& Web Dashboard \\
+Nguyen Huyen Trang & Facial Emotion Recognition (Teacher Training \& Knowledge Distillation) \\
+Cung Duy Cuong & Face Verification Engine \& Metric Learning Pipeline \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=1.0cm and 1.25cm,
+    box/.style={draw, rounded corners=3pt, minimum height=0.95cm, minimum width=2.5cm, align=center, font=\footnotesize, fill=blue!5},
+    gate/.style={draw, rounded corners=3pt, minimum height=0.95cm, minimum width=2.7cm, align=center, font=\footnotesize, fill=orange!10},
+    reject/.style={draw, rounded corners=3pt, minimum height=0.85cm, minimum width=2.6cm, align=center, font=\footnotesize, fill=red!10},
+    out/.style={draw, rounded corners=3pt, minimum height=0.95cm, minimum width=2.8cm, align=center, font=\footnotesize, fill=green!8},
+    arr/.style={-{Stealth[scale=0.9]}, thick}
+]
+\node[box] (in) {Camera / Upload\\Frame ($H \times W \times 3$)};
+\node[box, right=of in] (det) {Haar Face Detector\\(20\% Padded Crop)};
+\node[gate, right=of det] (live) {Liveness Gatekeeper\\(\texttt{AntiSpoofNet}, Full Frame)};
+\node[box, right=of live] (emb) {Embedding Extractor\\(Triplet / Softmax / ArcFace)};
+\node[box, right=of emb] (emo) {Emotion Engine\\(Distilled ResNet18)};
+
+\node[reject, below=of live] (spoof) {Short-Circuit:\\\texttt{SPOOF\_ATTACK\_DETECTED}};
+\node[box, below=of emb] (gal) {1:N Gallery Lookup\\(\texttt{data/gallery/})};
+\node[out, below=of emo] (fus) {Temporal Fusion \&\\Dual Frontends (HUD / Web)};
+
+\draw[arr] (in) -- (det);
+\draw[arr] (det) -- node[above, font=\scriptsize]{\texttt{full\_frame}} (live);
+\draw[arr] (live) -- node[right, font=\scriptsize]{$s < \tau_{\text{live}}$} (spoof);
+\draw[arr] (live) -- node[above, font=\scriptsize]{$s \ge \tau_{\text{live}}$} (emb);
+\draw[arr] (emb) -- (gal);
+\draw[arr] (emb) -- (emo);
+\draw[arr] (gal) -- (fus);
+\draw[arr] (emo) -- (fus);
+\end{tikzpicture}%
+}
+\caption{End-to-end 4-stage pipeline architecture with full-frame liveness short-circuiting and dual frontend integration.}
+\label{fig:arch}
+\end{figure*}

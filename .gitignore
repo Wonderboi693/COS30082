@@ -75,3 +75,11 @@ runs/
 wandb/
 lightning_logs/
 data/gallery/
+
+# LaTeX build artifacts
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.toc
+data/
+outputs/

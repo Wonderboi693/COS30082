@@ -120,66 +120,77 @@ def run_live_app(camera_index: int = 0) -> None:
                 x1, y1, x2, y2, face_crop = faces[0]
                 result = pipeline.process_frame(face_crop, gallery=gallery, full_frame=frame)
 
-                raw_live_score = result["liveness"]["score"]
-                smooth_live = fusion.stabilize_liveness(
-                    raw_live_score, threshold=pipeline.liveness_threshold
-                )
-
-                # Guard against pipeline short-circuit (identity/emotion are None when liveness fails)
-                if not result["liveness"]["passed"] or not smooth_live["passed"] or result["emotion"] is None:
-                    # RED: Spoof Attack Blocked
+                if result["rejection_reason"] == "FACE_TOO_FAR":
+                    fusion.reset_session()
                     latest_live_crop = None
                     draw_hud_box(
                         frame,
                         (x1, y1, x2, y2),
-                        color=(40, 40, 240),
-                        header_text=f"SPOOF BLOCKED ({smooth_live['smoothed_score']:.2f})",
-                        sub_text=f"Raw: {raw_live_score:.2f} | Pipeline: {result['total_latency_ms']:.1f} ms"
+                        color=(0, 180, 255),
+                        header_text="MOVE CLOSER",
+                        sub_text=f"Face too small ({x2 - x1}x{y2 - y1}px < {pipeline.min_face_size}px)"
                     )
                 else:
-                    latest_live_crop = face_crop
-                    identity = result["identity"]
-                    emotion = result["emotion"]
-                    smooth_emo = fusion.stabilize_emotion(emotion["distribution"])
-                    emo_label = smooth_emo["dominant_emotion"]
-                    emo_conf = smooth_emo["confidence"]
+                    raw_live_score = result["liveness"]["score"]
+                    smooth_live = fusion.stabilize_liveness(
+                        raw_live_score, threshold=pipeline.liveness_threshold
+                    )
 
-                    if identity["verified"]:
-                        # GREEN: Verified Employee
-                        emp_id = identity["employee_id"]
-                        emp_name = identity["name"]
-                        sim = identity["similarity"]
-
-                        # Adaptive template maintenance (Task 5.1.1)
-                        emp_idx = next(
-                            i for i, r in enumerate(gallery.records) if r["employee_id"] == emp_id
-                        )
-                        adapted = fusion.compute_adapted_template(
-                            stored_embedding=gallery.embeddings[emp_idx],
-                            probe_embedding=identity["embedding"],
-                            liveness_score=smooth_live["smoothed_score"],
-                            similarity=sim
-                        )
-                        if adapted is not None:
-                            gallery.update_template(emp_id, adapted)
-
+                    # Guard against pipeline short-circuit (identity/emotion are None when liveness fails)
+                    if not result["liveness"]["passed"] or not smooth_live["passed"] or result["emotion"] is None:
+                        # RED: Spoof Attack Blocked
+                        latest_live_crop = None
                         draw_hud_box(
                             frame,
                             (x1, y1, x2, y2),
-                            color=(60, 220, 80),
-                            header_text=f"{emp_name} ({emp_id}) | sim={sim:.2f}",
-                            sub_text=f"Emotion: {emo_label} ({emo_conf:.0%}) | Live: {smooth_live['smoothed_score']:.2f} | {result['total_latency_ms']:.1f}ms"
+                            color=(40, 40, 240),
+                            header_text=f"SPOOF BLOCKED ({smooth_live['smoothed_score']:.2f})",
+                            sub_text=f"Raw: {raw_live_score:.2f} | Pipeline: {result['total_latency_ms']:.1f} ms"
                         )
                     else:
-                        # YELLOW: Live Face, Unknown Identity
-                        sim = identity["similarity"] or 0.0
-                        draw_hud_box(
-                            frame,
-                            (x1, y1, x2, y2),
-                            color=(40, 215, 245),
-                            header_text=f"UNKNOWN (best sim={sim:.2f}) — Press [E] to Enroll",
-                            sub_text=f"Emotion: {emo_label} ({emo_conf:.0%}) | Live: {smooth_live['smoothed_score']:.2f} | {result['total_latency_ms']:.1f}ms"
-                        )
+                        latest_live_crop = face_crop
+                        identity = result["identity"]
+                        emotion = result["emotion"]
+                        smooth_emo = fusion.stabilize_emotion(emotion["distribution"])
+                        emo_label = smooth_emo["dominant_emotion"]
+                        emo_conf = smooth_emo["confidence"]
+
+                        if identity["verified"]:
+                            # GREEN: Verified Employee
+                            emp_id = identity["employee_id"]
+                            emp_name = identity["name"]
+                            sim = identity["similarity"]
+
+                            # Adaptive template maintenance (Task 5.1.1)
+                            emp_idx = next(
+                                i for i, r in enumerate(gallery.records) if r["employee_id"] == emp_id
+                            )
+                            adapted = fusion.compute_adapted_template(
+                                stored_embedding=gallery.embeddings[emp_idx],
+                                probe_embedding=identity["embedding"],
+                                liveness_score=smooth_live["smoothed_score"],
+                                similarity=sim
+                            )
+                            if adapted is not None:
+                                gallery.update_template(emp_id, adapted)
+
+                            draw_hud_box(
+                                frame,
+                                (x1, y1, x2, y2),
+                                color=(60, 220, 80),
+                                header_text=f"{emp_name} ({emp_id}) | sim={sim:.2f}",
+                                sub_text=f"Emotion: {emo_label} ({emo_conf:.0%}) | Live: {smooth_live['smoothed_score']:.2f} | {result['total_latency_ms']:.1f}ms"
+                            )
+                        else:
+                            # YELLOW: Live Face, Unknown Identity
+                            sim = identity["similarity"] or 0.0
+                            draw_hud_box(
+                                frame,
+                                (x1, y1, x2, y2),
+                                color=(40, 215, 245),
+                                header_text=f"UNKNOWN (best sim={sim:.2f}) — Press [E] to Enroll",
+                                sub_text=f"Emotion: {emo_label} ({emo_conf:.0%}) | Live: {smooth_live['smoothed_score']:.2f} | {result['total_latency_ms']:.1f}ms"
+                            )
 
             # Top status bar (FPS & Gallery count)
             now = time.perf_counter()

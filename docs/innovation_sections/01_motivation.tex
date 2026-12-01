@@ -1,0 +1,32 @@
+% =========================================================================
+\section{Motivation \& Problem Analysis}
+% =========================================================================
+In real-time workplace attendance deployment, framing biometric verification as independent per-frame inference introduces three distinct failure modes:
+\begin{enumerate}
+    \item \textbf{Transient Liveness Dips:} Brief motion blur, auto-exposure shifts, or webcam compression artifacts can depress a single frame's \texttt{AntiSpoofNet} sigmoid probability below threshold, causing jarring false spoof lockouts for bona fide employees.
+    \item \textbf{High-Frequency Emotion Flickering:} Frame-to-frame micro-movements and Haar bounding-box jitter induce rapid oscillation between adjacent emotion classes (e.g., \textit{Neutral} $\leftrightarrow$ \textit{Sad}), degrading dashboard readability and attendance mood logs.
+    \item \textbf{Biometric Template Drift:} Static gallery embeddings captured during initial enrollment gradually diverge from live probes as lighting, facial hair, or eyewear change over weeks of operation.
+\end{enumerate}
+To resolve all three issues without retraining heavy deep networks, \texttt{AdaptiveSecurityFusion} introduces lightweight temporal state and strictly gated online centroid maintenance.
+
+\subsection{Summary of Individual Contributions}
+Table~\ref{tab:individual_scope} delineates Nguyen Lam Minh Huy's shared group-project engineering responsibilities from the standalone individual innovation developed in this report.
+
+\begin{table}[h]
+\centering
+\caption{Delineation of Group Module Ownership vs.\ Individual Innovation Scope (Nguyen Lam Minh Huy).}
+\label{tab:individual_scope}
+\setlength{\tabcolsep}{4pt}
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lp{5.2cm}@{}}
+\toprule
+\textbf{Scope} & \textbf{Owned Components \& Contributions} \\
+\midrule
+Group Module Ownership & MSU-MFSD anti-spoofing gatekeeper (\texttt{AntiSpoofNet}), $2.2\times$ per-face context cropping, proximity gating ($\min(w,h) \ge 110$\,px), unified \texttt{FaceAnalysisPipeline} integration (\texttt{src/pipeline.py}), and OpenCV Desktop HUD (\texttt{frontend/app.py}). \\
+\addlinespace[3pt]
+Individual Innovation & \texttt{AdaptiveSecurityFusion} (\texttt{src/innovations/adaptive\_fusion.py}): sliding-window liveness stabilization ($W=5$), EMA emotion smoothing ($\alpha=0.6$), and confidence-gated online EMA template maintenance ($\beta=0.05$) deployed across both the OpenCV HUD and FastAPI Web Dashboard (\texttt{src/api/engine.py}). \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

@@ -23,11 +23,13 @@ class FaceAnalysisPipeline:
         antispoof_checkpoint: str = "checkpoints/best_antispoof.pt",
         verification_checkpoint: str = "checkpoints/best_metric.pth",
         emotion_checkpoint: str = "checkpoints/best_emotion.pt",
-        liveness_threshold: float = 0.18,
-        verification_threshold: float = 0.3332,
+        liveness_threshold: float = 0.25,
+        verification_threshold: float = Config.VERIFICATION_THRESHOLD,
+        min_face_size: int = 110,
         device: str = "auto"
     ):
         print("[*] Initializing Unified FaceAnalysisPipeline...")
+        self.min_face_size = min_face_size
         self.liveness_gate = LivenessDetector(
             checkpoint_path=antispoof_checkpoint,
             threshold=liveness_threshold,
@@ -71,6 +73,25 @@ class FaceAnalysisPipeline:
         scene/bezel context, while routing `face_crop` to identity extraction and emotion recognition.
         """
         t_start = time.perf_counter()
+
+        # --- Stage 0: Minimum Face Proximity Gate (blocks far-field screen replays) ---
+        if full_frame is not None:
+            if isinstance(face_crop, np.ndarray):
+                crop_h, crop_w = face_crop.shape[:2]
+            elif isinstance(face_crop, Image.Image):
+                crop_w, crop_h = face_crop.size
+            else:
+                crop_w, crop_h = self.min_face_size, self.min_face_size
+            if min(crop_w, crop_h) < self.min_face_size:
+                total_ms = (time.perf_counter() - t_start) * 1000.0
+                return {
+                    "access_granted": False,
+                    "rejection_reason": "FACE_TOO_FAR",
+                    "liveness": None,
+                    "identity": None,
+                    "emotion": None,
+                    "total_latency_ms": round(total_ms, 2)
+                }
 
         # --- Stage 1: Anti-Spoofing Liveness Gatekeeper ---
         t_live_start = time.perf_counter()

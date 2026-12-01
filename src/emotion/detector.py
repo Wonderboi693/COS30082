@@ -25,7 +25,8 @@ class EmotionDetector:
 
         ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         self.classes = ckpt.get("classes", Config.EMOTION_CLASSES)
-        self.model = EmotionNet(num_classes=len(self.classes), pretrained_backbone=False)
+        backbone = ckpt.get("backbone", "resnet18")
+        self.model = EmotionNet(num_classes=len(self.classes), pretrained_backbone=False, backbone=backbone)
         self.model.load_state_dict(ckpt["model_state"])
         self.model.to(self.device).eval()
 

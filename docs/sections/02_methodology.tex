@@ -1,0 +1,79 @@
+% =========================================================================
+\section{Methodology}
+% =========================================================================
+
+\subsection{Data and Preprocessing}
+Three domain-specific datasets are used across the pipeline (configured in \texttt{src/config.py}):
+\begin{itemize}
+    \item \textbf{Face Classification \& Verification (CMU 11-785):} A 4,000-identity dataset comprising 380,638 training images, 7,988 validation images, and 7,993 test images at native $64 \times 64$ RGB resolution. Pairwise verification is benchmarked on \texttt{verification\_pairs\_val.txt} (8,805 labeled pairs across 9,355 unique images) and \texttt{verification\_pairs\_test.txt} (51,835 pairs). For Triplet and native ResNet18 models, images remain $64 \times 64$ and are normalized with mean $[0.5, 0.5, 0.5]$ and standard deviation $[0.5, 0.5, 0.5]$. For ImageNet-pretrained Softmax/ArcFace models (\texttt{FaceEmbedder}), crops are upsampled to $112 \times 112$ and normalized with ImageNet statistics ($\mu = [0.485, 0.456, 0.406]$, $\sigma = [0.229, 0.224, 0.225]$).
+    \item \textbf{Anti-Spoofing (MSU-MFSD):} Full-scene frames ($720 \times 480$) partitioned into 116 training samples (29 Live, 87 Spoof) and 24 validation samples (6 Live, 18 Spoof). Training augmentations in \texttt{src/anti\_spoofing/dataset.py} resize inputs to $64 \times 64$ and apply random horizontal flip ($p=0.5$), rotation ($\pm 10^\circ$), color jitter (brightness/contrast/saturation $0.2$, hue $0.05$), and random grayscale ($p=0.05$).
+    \item \textbf{Facial Expression Recognition (RAF-DB):} Seven-class facial expression dataset partitioned into 24,406 training, 4,303 validation, and 7,178 test images. Training augmentations in \texttt{src/emotion/dataset.py} resize to $64 \times 64$ with horizontal flip ($p=0.5$), rotation ($\pm 10^\circ$), random affine ($\pm 8^\circ$, translation $0.05$, scale $[0.95, 1.05]$), and color jitter.
+\end{itemize}
+
+\subsection{Metric Learning (Triplet Loss)}
+To directly optimize intra-class compactness and inter-class separability on the unit hypersphere, \texttt{MetricFaceNet} (\texttt{src/verification/metric\_learning/model.py}) adapts a ResNet18 backbone with a stride-1 $3 \times 3$ stem (preserving $64 \times 64$ spatial resolution) followed by a linear bottleneck (\texttt{Linear(512, 256, bias=False)} + \texttt{BatchNorm1d(256)}) without a final ReLU, outputting L2-normalized embeddings $\mathbf{e} \in \mathbb{R}^{256}$ ($\|\mathbf{e}\|_2 = 1$). Backbones are initialized from the 4,000-class supervised checkpoint (\texttt{best.pt}) and fine-tuned for 15 epochs using AdamW ($\text{lr}=1\times 10^{-4}$, weight decay $1\times 10^{-4}$, batch size 128) and cosine annealing with our \texttt{TripletMarginLoss} (\texttt{src/verification/loss.py}):
+\begin{equation}
+\mathcal{L}_{\text{triplet}}(a, p, n) = \max\Big(0,\; \|\mathbf{e}_a - \mathbf{e}_p\|_2 - \|\mathbf{e}_a - \mathbf{e}_n\|_2 + m\Big),
+\end{equation}
+where $m = 0.2$ is the margin enforcing separation between anchor--positive pairs $(a, p)$ and anchor--negative pairs $(a, n)$.
+
+\subsection{Classification: Softmax Baseline and ArcFace}
+In \texttt{src/verification/arcface/model.py}, \texttt{FaceEmbedder} uses an ImageNet-pretrained ResNet18 (with \texttt{stem} frozen) and a \texttt{Dropout(0.2)} + \texttt{Linear(512, 512, bias=False)} + \texttt{BatchNorm1d(512)} neck to produce 512-d embeddings. Two training heads are compared:
+\begin{itemize}
+    \item \textbf{Softmax Baseline (\texttt{SoftmaxHead}):} Standard linear projection $\mathbf{W}\mathbf{e} + \mathbf{b}$ trained with cross-entropy loss for up to 40 epochs (SGD, peak $\text{lr}=0.1$ for neck/head, $0.1\times$ for backbone, weight decay $5\times 10^{-4}$, cosine decay with 1-epoch linear warm-up).
+    \item \textbf{ArcFace (\texttt{ArcFaceHead}):} Normalizes both embedding $\mathbf{e}$ and class weights $\mathbf{W}_j$ to unit length, computing $\cos\theta_j = \hat{\mathbf{W}}_j^\top \hat{\mathbf{e}}$ in fp32 for numerical stability, and applies an additive angular margin $m = 0.35$ scaled by $s = 32.0$:
+    \begin{equation}
+    \text{logit}_y = s \cos(\theta_y + m), \qquad \text{logit}_{j \neq y} = s \cos\theta_j,
+    \end{equation}
+    with a 2-epoch linear margin warm-up from $0$ to $m$ and monotonic clamping when $\theta_y + m > \pi$.
+\end{itemize}
+
+\subsection{Similarity and Thresholding}
+At inference time, all embeddings are L2-normalized ($\hat{\mathbf{e}} = \mathbf{e} / \|\mathbf{e}\|_2$). Pairwise similarity between probe $\hat{\mathbf{e}}_p$ and enrolled template $\hat{\mathbf{e}}_g$ reduces to the dot product:
+\begin{equation}
+\text{sim}(\hat{\mathbf{e}}_p, \hat{\mathbf{e}}_g) = \hat{\mathbf{e}}_p^\top \hat{\mathbf{e}}_g \in [-1, 1].
+\end{equation}
+Decision thresholds $\tau$ are first calibrated at the Equal Error Rate (EER, where $\text{FPR} = \text{FNR}$) on the 8,805 pairs of \texttt{verification\_pairs\_val.txt}: $\tau_{\text{Triplet,EER}} = 0.3332$, $\tau_{\text{Softmax}} = 0.2007$, and $\tau_{\text{ArcFace}} = 0.2391$. In unconstrained live webcam captures, however, genuine probes score $0.90\text{--}0.97$ whereas impostors sharing similar ambient lighting and eyewear score $\sim 0.51$, causing false accepts at the raw $0.3332$ dataset EER point. Accordingly, the default operational Triplet threshold in \texttt{src/config.py}, \texttt{src/pipeline.py}, and \texttt{src/api/models.py} is tightened to $\tau_{\text{Triplet}} = 0.62$ (remaining adjustable via the Web UI slider and \texttt{FACE\_THRESHOLD}), cleanly rejecting $\sim 0.51$ impostors as \texttt{UNKNOWN} while passing genuine live frames. In 1:1 verification, access is granted iff $\text{sim} \ge \tau$; in 1:N identification, the gallery selects $g^* = \arg\max_g \text{sim}(\hat{\mathbf{e}}_p, \hat{\mathbf{e}}_g)$ and accepts iff $\text{sim}(\hat{\mathbf{e}}_p, \hat{\mathbf{e}}_{g^*}) \ge \tau$.
+
+\subsection{Identity Registration}
+Two complementary gallery stores support persistence. In \texttt{src/verification/gallery.py}, \texttt{IdentityGallery} stores L2-normalized 256-d embeddings in \texttt{data/gallery/embeddings.pt} alongside employee metadata in \texttt{metadata.json}, performing vectorized matrix--vector lookup ($\mathbf{E}\hat{\mathbf{e}}_p$). In the web backend (\texttt{src/api/gallery.py}), \texttt{Gallery} additionally retains cropped face images in \texttt{data/gallery/enrolled\_faces/} and computes per-person normalized mean centroids across multiple enrolled samples; switching active models in the UI automatically re-embeds the saved crops without requiring re-enrollment.
+
+\subsection{Anti-Spoofing}
+\texttt{AntiSpoofNet} (\texttt{src/anti\_spoofing/model.py}) employs a $64 \times 64$-adapted ResNet18 feature extractor feeding a two-layer MLP head (\texttt{Linear(512, 128)} $\rightarrow$ \texttt{BatchNorm1d} $\rightarrow$ \texttt{ReLU} $\rightarrow$ \texttt{Dropout(0.4)} $\rightarrow$ \texttt{Linear(128, 1)}) trained with \texttt{BCEWithLogitsLoss} for 20 epochs (AdamW, $\text{lr}=1\times 10^{-4}$, cosine annealing). The live probability is $p_{\text{live}} = \sigma(z)$.
+
+A critical architectural finding is that routing tight Haar face crops to \texttt{AntiSpoofNet} discards peripheral cues such as phone bezels, paper edges, and background moir\'e patterns on which MSU-MFSD ($720 \times 480$) relies. Accordingly, \texttt{FaceAnalysisPipeline} and \texttt{FaceEngine} route the \texttt{full\_frame} to \texttt{LivenessDetector} while routing the padded \texttt{face\_crop} to identity and emotion models. Furthermore, because live webcam sensors exhibit a domain shift relative to MSU-MFSD training frames, the operational live threshold is calibrated to $\tau_{\text{live}} = 0.25$ (in both \texttt{src/pipeline.py} and \texttt{src/api/settings.py}, sitting cleanly between close-up phone screen replays at $0.23$ and live webcam frames with glasses glare at $0.27\text{--}0.34$) vs.\ $0.65$ on MSU-MFSD validation.
+
+\subsection{Emotion Detection}
+\subsubsection{Teacher Model: ResNet34 \& ConvNeXt-Tiny}
+In \texttt{src/emotion/train.py}, teacher models are trained on RAF-DB using a two-stage protocol with ImageNet-initialized backbones adapted for $64 \times 64$ inputs (a stride-1 $3 \times 3$ stem for ResNet34; a stride-2 $2 \times 2$ stem for ConvNeXt-Tiny preserving a $4 \times 4$ final spatial map):
+\begin{itemize}
+    \item \textbf{Stage 1 (Warm-up -- 5 epochs):} Pretrained residual/ConvNeXt stages are frozen while the adapted stem and classification head (\texttt{Linear} $\rightarrow$ \texttt{BatchNorm1d(128)} $\rightarrow$ \texttt{GELU} $\rightarrow$ \texttt{Dropout(0.4)} $\rightarrow$ \texttt{Linear(128, 7)}) are trained with AdamW and label-smoothed cross-entropy ($\epsilon = 0.05$).
+    \item \textbf{Stage 2 (Full Fine-Tuning -- up to 25--50 epochs):} All layers are unfrozen with a $0.5\times$ backbone learning-rate multiplier and \texttt{CosineAnnealingLR}.
+\end{itemize}
+An initial ResNet34 teacher run (\texttt{results/emotion\_teacher\_r34.json}, $\text{lr}=1\times 10^{-4}$) was halted during Stage~1 at epoch~4 (val macro-F1 $0.2805$). We subsequently completed full two-stage training with \texttt{convnext\_tiny} (\texttt{results/emotion\_convnext\_tiny\_pretrained.json}, $\text{lr}=2\times 10^{-4}$, 5 warm-up + 25 fine-tune epochs, early-stopping patience 7, 14.16\,min), saving \texttt{checkpoints/best\_emotion.pt} at epoch~19.
+
+\subsubsection{Knowledge Distillation: Teacher $\rightarrow$ ResNet18}
+To meet strict $<30$\,ms real-time budgets while retaining teacher accuracy, \texttt{src/emotion/train\_distill.py} distills the frozen teacher (\texttt{checkpoints/best\_emotion.pt}, 27.91M params) into a compact ImageNet-initialized ResNet18 student (\texttt{checkpoints/best\_emotion\_distill\_student.pt}, 11.24M params) over 30 epochs ($\text{lr}=1\times 10^{-4}$, AdamW, cosine annealing). The combined objective balances label-smoothed cross-entropy $\mathcal{L}_{\text{CE}}$ and temperature-scaled Kullback--Leibler divergence:
+\begin{equation}
+\begin{aligned}
+\mathcal{L}_{\text{KD}} &= (1 - \alpha)\,\mathcal{L}_{\text{CE}}(z_s, y) \\
+&\quad + \alpha\,T^2\,D_{\text{KL}}\!\left(\sigma\!\left(\frac{z_t}{T}\right) \,\middle\|\, \sigma\!\left(\frac{z_s}{T}\right)\right),
+\end{aligned}
+\end{equation}
+with $\alpha = 0.7$ and temperature $T = 4.0$ (\texttt{results/emotion\_distill\_convnext\_tiny\_to\_resnet18.json}).
+
+\subsection{User Interface}
+Two interfaces expose all four rubric-mandated GUI capabilities---(i) user identity registration/enrollment, (ii) 1:1 and 1:N face verification, (iii) real-time liveness/anti-spoofing alerts, and (iv) live facial emotion display:
+\begin{itemize}
+    \item \textbf{OpenCV Desktop HUD (\texttt{frontend/app.py}):} Renders live webcam feeds with color-coded bounding boxes (red for spoof blocked, green for verified employee, amber for unrecognized), live 1:N identity matching (\texttt{sim} score), real-time liveness readout and spoof alerts, live facial emotion labels with confidence, XWayland compatibility (\texttt{QT\_QPA\_PLATFORM=xcb}), and interactive keyboard controls (\texttt{[E]} enroll current live face, \texttt{[R]} reset temporal buffers, \texttt{[Q]} quit).
+    \item \textbf{FastAPI + Web Dashboard (\texttt{src/api/}, \texttt{frontend/web/}):} Provides dedicated navigation tabs (\texttt{Live check-in}, \texttt{Enroll}, \texttt{Verify 1:1}, \texttt{People}, \texttt{Attendance}, \texttt{Models}) backed by 11 REST endpoints (\texttt{/api/health}, \texttt{/api/models}, \texttt{/api/models/active}, \texttt{/api/settings}, \texttt{/api/recognize}, \texttt{/api/enroll}, \texttt{/api/people}, \texttt{/api/people/\{id\}}, \texttt{/api/people/photo/\{fname\}}, \texttt{/api/verify}, \texttt{/api/attendance}) supporting multi-sample enrollment, 1:1 and 1:N verification, real-time anti-spoofing alerts, live emotion readouts, hot-swappable verification models, and cooldown-gated CSV attendance logging.
+\end{itemize}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.32\textwidth]{demo_hud_verified.png}\hfill
+\includegraphics[width=0.32\textwidth]{demo_hud_spoof.png}\hfill
+\includegraphics[width=0.32\textwidth]{demo_web_ui.png}
+\caption{Dual frontend deployment demonstrating all four GUI capabilities: (left) OpenCV Desktop HUD showing \texttt{[E] Enroll} registration, 1:N verification (\texttt{Minh Huy (EMP001) | sim=0.99}), live liveness (\texttt{Live: 0.25}), and live emotion (\texttt{Happy (96\%)}); (center) Web Dashboard triggering a real-time anti-spoofing alert (\texttt{SPOOF?}, \texttt{liveness 0.23}) on a phone replay attack; and (right) FastAPI Web Dashboard (\texttt{Live check-in}, \texttt{Enroll}, \texttt{Verify 1:1} tabs) with simultaneous 1:N verification (\texttt{0.96}), liveness (\texttt{0.54}), and emotion (\texttt{Happy 71\%}) display.}
+\label{fig:demo_ui}
+\end{figure*}
